@@ -48,7 +48,8 @@ var strings = {
     "disabled": { fr: "désactivé", es: "desactivado" },
     "unavailable": { fr: "indisponible", es: "no disponible" },
     "unsupported": { fr: "non pris en charge", es: "no compatible" },
-    "last request": { fr: "dernière requête", es: "última solicitud" }
+    "last request": { fr: "dernière requête", es: "última solicitud" },
+    "priority": { fr: "priorité", es: "prioridad" }
 };
 
 function tr(key, lang) {
