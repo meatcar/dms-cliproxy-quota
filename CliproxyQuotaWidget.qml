@@ -77,14 +77,16 @@ PluginComponent {
 
         Item {
             width: parent.width
-            height: rowPercent.implicitHeight
+            height: Math.max(rowPercent.implicitHeight, rowLabel.implicitHeight)
 
             StyledText {
+                id: rowLabel
                 anchors.left: parent.left
                 anchors.right: rowReset.left
                 anchors.rightMargin: Theme.spacingS
                 anchors.verticalCenter: parent.verticalCenter
                 text: quotaRow.group.label || quotaRow.group.id || ""
+                maximumLineCount: 2
                 elide: Text.ElideRight
                 font.pixelSize: Theme.fontSizeSmall
                 font.weight: quotaRow.emphasis ? Font.DemiBold : Font.Normal
