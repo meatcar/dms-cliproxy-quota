@@ -36,6 +36,10 @@ function createHarness(initial = {}) {
         variantData: null,
         variants: [],
         variantsLoaded: false,
+        liveVariantsSynced: false,
+        variantRevision: 0,
+        liveVariants: [],
+        pluginId: 'cliproxyQuota',
         pluginData: {},
         visibleProviders: [],
         focusedProvider: '',
@@ -80,7 +84,7 @@ function createHarness(initial = {}) {
     defineExpr('scriptEnvironment', extractBlock('scriptEnvironment'));
     defineExpr('accountPalette', extractExpr('accountPalette'));
 
-    for (const fn of ['parseList', 'encodePinPart', 'decodePinPart', 'formatCountdown', 'saveInstanceData', 'toggleTracking', 'isPinned', 'togglePin', 'focusPage', 'followActiveProvider', 'providerPillQuotas', 'pillText'])
+    for (const fn of ['syncVariants', 'parseList', 'encodePinPart', 'decodePinPart', 'formatCountdown', 'saveInstanceData', 'toggleTracking', 'isPinned', 'togglePin', 'focusPage', 'followActiveProvider', 'providerPillQuotas', 'pillText'])
         vm.runInContext(extractFunction(fn), ctx);
 
     defineExpr('pillItems', extractBlock('pillItems'));
@@ -200,15 +204,51 @@ test('deleted variant stops using stale variantData and shows instance removed',
     });
 });
 
-test('refreshInterval falls back from variant to pluginData to default 2 minutes', () => {
+test('refreshInterval stays isolated per named variant and falls back to 2 minutes', () => {
     const { ctx } = createHarness({
         variantId: 'variant_1',
         variants: [{ id: 'variant_1', name: 'Work' }],
         pluginData: { refreshInterval: 7 },
     });
-    assert.equal(ctx.refreshInterval, 420000);
+    assert.equal(ctx.refreshInterval, 120000, 'named variant does not inherit legacy top-level refreshInterval');
+    ctx.variants = [{ id: 'variant_1', name: 'Work', refreshInterval: 5 }];
+    assert.equal(ctx.refreshInterval, 300000);
+    ctx.variantId = null;
+    assert.equal(ctx.refreshInterval, 420000, 'default mode uses top-level refreshInterval');
     ctx.pluginData = {};
     assert.equal(ctx.refreshInterval, 120000);
+});
+
+test('syncVariants picks up in-place PluginService array mutations (pins, timer, edits, deletion)', () => {
+    const backingArray = [
+        { id: 'variant_1', name: 'Work', endpointOverride: 'https://work.example.com', refreshInterval: 5, pinnedQuotas: '' },
+    ];
+    const { ctx } = createHarness({
+        variantId: 'variant_1',
+        variants: backingArray,
+        pluginService: {
+            getPluginVariants() { return backingArray; },
+            savePluginData() {},
+            updatePluginVariant() {},
+        },
+    });
+    ctx.syncVariants();
+    assert.equal(ctx.pinnedQuotasRaw, '');
+    assert.equal(ctx.refreshInterval, 300000);
+    assert.equal(ctx.variantMissing, false);
+
+    backingArray[0] = Object.assign({}, backingArray[0], {
+        pinnedQuotas: 'alpha/short, beta',
+        refreshInterval: 10,
+    });
+    ctx.syncVariants();
+    assert.equal(ctx.pinnedQuotasRaw, 'alpha/short, beta');
+    assert.equal(ctx.refreshInterval, 600000);
+
+    backingArray.length = 0;
+    ctx.syncVariants();
+    assert.equal(ctx.variantMissing, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.effectiveConfig)), {});
 });
 
 test('runtime state persists to savePluginData in default mode and updatePluginVariant in variant mode', () => {
@@ -281,13 +321,17 @@ test('pillTooltip prefixes instanceName only for named variants', () => {
     assert.equal(ctx.pillTooltip, 'Work · no data');
 });
 
-test('CliproxyQuotaSettings.qml wires variant management APIs and form state sync', () => {
-    for (const api of ['createVariant(', 'updateVariant(', 'removeVariant('])
+test('CliproxyQuotaSettings.qml wires variant management APIs, reactive sync, and form state sync', () => {
+    for (const api of ['createVariant(', 'updateVariant(', 'removeVariant(', 'refreshVariants('])
         assert.ok(settingsSource.includes(api), `settings must call ${api}`);
+    assert.ok(settingsSource.includes('model: root.liveVariants.length'), 'settings list binds to cloned liveVariants so in-place PluginService mutations render immediately');
+    assert.ok(settingsSource.includes('onPluginDataChanged'), 'settings refreshes variants on PluginService.pluginDataChanged');
     assert.ok(settingsSource.includes('id: instanceRefreshSlider'), 'instance slider must have an id for imperative sync');
     assert.ok(settingsSource.includes('instanceRefreshSlider.value = formRefreshInterval'), 'slider must resync on reset/edit');
     assert.ok(settingsSource.includes('instanceKeyField.passwordVisible = false'), 'password visibility must reset on reset/edit');
     assert.ok(settingsSource.includes('instanceVaultField.text = ""'), 'new named instances default to empty vault command');
     assert.ok(widgetSource.includes('running: !root.variantMissing'), 'poll timer must stop when variant is removed');
+    assert.ok(widgetSource.includes('pollTimer.restart()'), 'poll timer restarts when refreshInterval changes');
+    assert.ok(widgetSource.includes('onPluginDataChanged'), 'widget refreshes variant snapshot on PluginService.pluginDataChanged');
 });
 NODE

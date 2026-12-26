@@ -16,10 +16,57 @@ PluginSettings {
 
     readonly property string defaultVaultCommand: "secret-tool lookup Title \"cliproxyapi api key\""
 
+    property var liveVariants: []
+
     property string editingVariantId: ""
     property int formRefreshInterval: 2
     property bool formShowInstanceLabel: false
     property bool formShowAllGroups: false
+
+    function refreshVariants() {
+        var source = (pluginService && typeof pluginService.getPluginVariants === "function")
+            ? pluginService.getPluginVariants(pluginId)
+            : variants;
+        var out = [];
+        var list = source || [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i])
+                out.push(Object.assign({}, list[i]));
+        }
+        liveVariants = out;
+    }
+
+    Component.onCompleted: refreshVariants()
+    onPluginServiceChanged: refreshVariants()
+    onVariantsChanged: refreshVariants()
+
+    Connections {
+        target: root.pluginService
+        enabled: root.pluginService !== null
+        function onPluginDataChanged(changedPluginId) {
+            if (changedPluginId === root.pluginId)
+                root.refreshVariants();
+        }
+    }
+
+    function pinSummary(raw) {
+        var trimmed = String(raw || "").trim();
+        if (trimmed === "")
+            return "";
+        if (trimmed === "*")
+            return root.tr("all pinned");
+        var seen = {};
+        var count = 0;
+        var parts = trimmed.split(",");
+        for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (p !== "" && !seen[p]) {
+                seen[p] = true;
+                count++;
+            }
+        }
+        return count > 0 ? root.tr("%1 pinned").replace("%1", count) : "";
+    }
 
     function resetInstanceForm() {
         editingVariantId = "";
@@ -51,6 +98,7 @@ PluginSettings {
         instanceRefreshSlider.value = formRefreshInterval;
         formShowInstanceLabel = Boolean(variant.showInstanceLabel);
         formShowAllGroups = Boolean(variant.showAllGroups);
+        Qt.callLater(() => root.ensureItemVisible(instanceFormCard));
     }
 
     function saveInstanceForm() {
@@ -72,9 +120,11 @@ PluginSettings {
         if (editingVariantId !== "") {
             config.name = name;
             updateVariant(editingVariantId, config);
+            refreshVariants();
             ToastService.showInfo(root.tr("Instance updated: %1").replace("%1", name));
         } else {
             createVariant(name, config);
+            refreshVariants();
             ToastService.showInfo(root.tr("Instance created: %1").replace("%1", name));
         }
         resetInstanceForm();
@@ -178,6 +228,7 @@ PluginSettings {
     }
 
     StyledRect {
+        id: instanceFormCard
         width: parent.width
         height: instancesListColumn.implicitHeight + Theme.spacingM * 2
         radius: Theme.cornerRadius
@@ -190,7 +241,7 @@ PluginSettings {
             spacing: Theme.spacingS
 
             StyledText {
-                visible: root.variants.length === 0
+                visible: root.liveVariants.length === 0
                 width: parent.width
                 text: root.tr("No instances configured yet")
                 font.pixelSize: Theme.fontSizeSmall
@@ -198,13 +249,14 @@ PluginSettings {
             }
 
             Repeater {
-                model: root.variants.length
+                model: root.liveVariants.length
 
                 delegate: StyledRect {
                     id: instanceItem
                     required property int index
-                    readonly property var item: root.variants[index] || ({})
+                    readonly property var item: root.liveVariants[index] || ({})
                     readonly property bool editing: root.editingVariantId !== "" && root.editingVariantId === String(item.id || "")
+                    readonly property string pinsLabel: root.pinSummary(item.pinnedQuotas)
 
                     width: instancesListColumn.width
                     height: instanceRow.implicitHeight + Theme.spacingS * 2
@@ -237,6 +289,7 @@ PluginSettings {
                                 width: parent.width
                                 text: (instanceItem.item.endpointOverride || root.tr("No endpoint"))
                                     + " · " + (Number(instanceItem.item.refreshInterval) || 2) + " min"
+                                    + (instanceItem.pinsLabel !== "" ? " · " + instanceItem.pinsLabel : "")
                                 elide: Text.ElideRight
                                 font.pixelSize: Theme.fontSizeSmall
                                 color: Theme.surfaceVariantText
@@ -267,6 +320,7 @@ PluginSettings {
                                     if (root.editingVariantId === removedId)
                                         root.resetInstanceForm();
                                     root.removeVariant(removedId);
+                                    root.refreshVariants();
                                     ToastService.showInfo(root.tr("Instance removed: %1").replace("%1", removedName));
                                 }
                             }
@@ -278,6 +332,7 @@ PluginSettings {
     }
 
     StyledRect {
+        id: instanceFormCard
         width: parent.width
         height: instanceFormColumn.implicitHeight + Theme.spacingL * 2
         radius: Theme.cornerRadius

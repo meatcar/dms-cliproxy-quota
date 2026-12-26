@@ -291,15 +291,51 @@ PluginComponent {
     property var variantData: null
     readonly property string activeVariantId: variantId ? String(variantId) : ""
     property bool variantsLoaded: false
-    onVariantsChanged: if ((variants && variants.length > 0) || (pluginService && pluginId)) variantsLoaded = true
-    Component.onCompleted: Qt.callLater(() => { if (pluginService && pluginId) variantsLoaded = true; })
-    onPluginServiceChanged: Qt.callLater(() => { if (pluginService && pluginId) variantsLoaded = true; })
-    onPluginIdChanged: Qt.callLater(() => { if (pluginService && pluginId) variantsLoaded = true; })
+    property bool liveVariantsSynced: false
+    property int variantRevision: 0
+    property var liveVariants: []
+
+    function syncVariants() {
+        var fromService = Boolean(pluginService && pluginId && typeof pluginService.getPluginVariants === "function");
+        var source = fromService ? pluginService.getPluginVariants(pluginId) : variants;
+        var out = [];
+        var list = source || [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i])
+                out.push(Object.assign({}, list[i]));
+        }
+        liveVariants = out;
+        if (fromService)
+            liveVariantsSynced = true;
+        if (out.length > 0 || (pluginService && pluginId))
+            variantsLoaded = true;
+        variantRevision++;
+    }
+
+    onVariantsChanged: syncVariants()
+    onVariantIdChanged: syncVariants()
+    Component.onCompleted: {
+        syncVariants();
+        if (!variantMissing && !quotaProcess.running)
+            quotaProcess.running = true;
+    }
+    onPluginServiceChanged: syncVariants()
+    onPluginIdChanged: syncVariants()
+
+    Connections {
+        target: root.pluginService
+        enabled: root.pluginService !== null
+        function onPluginDataChanged(changedPluginId) {
+            if (changedPluginId === (root.pluginId || "cliproxyQuota"))
+                root.syncVariants();
+        }
+    }
 
     readonly property bool variantMissing: {
+        void variantRevision;
         if (activeVariantId === "" || !variantsLoaded)
             return false;
-        var list = variants || [];
+        var list = liveVariantsSynced ? liveVariants : (variants || []);
         for (var i = 0; i < list.length; i++) {
             if (list[i] && String(list[i].id || "") === activeVariantId)
                 return false;
@@ -317,8 +353,9 @@ PluginComponent {
     }
 
     readonly property var effectiveConfig: {
+        void variantRevision;
         if (activeVariantId !== "") {
-            var list = variants || [];
+            var list = liveVariantsSynced ? liveVariants : (variants || []);
             for (var i = 0; i < list.length; i++) {
                 if (list[i] && String(list[i].id || "") === activeVariantId)
                     return list[i];
@@ -335,7 +372,11 @@ PluginComponent {
     readonly property bool showAllGroups: Boolean(effectiveConfig.showAllGroups)
 
     property string scriptPath: Qt.resolvedUrl("get-quota").toString().replace("file://", "")
-    property int refreshInterval: (effectiveConfig.refreshInterval || pluginData.refreshInterval || 2) * 60000
+    property int refreshInterval: (effectiveConfig.refreshInterval || (activeVariantId === "" ? pluginData.refreshInterval : 0) || 2) * 60000
+    onRefreshIntervalChanged: {
+        if (pollTimer.running)
+            pollTimer.restart();
+    }
     property bool forceFetch: false
 
     readonly property var scriptEnvironment: {
@@ -1258,10 +1299,11 @@ PluginComponent {
     }
 
     Timer {
+        id: pollTimer
         interval: root.refreshInterval
         running: !root.variantMissing
         repeat: true
-        triggeredOnStart: true
+        triggeredOnStart: false
         onTriggered: {
             if (!root.variantMissing && !quotaProcess.running)
                 quotaProcess.running = true;

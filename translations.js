@@ -99,7 +99,9 @@ var strings = {
     "Show a ring and percentage for each quota group of each provider in the taskbar pill instead of only the lowest group.": {
         fr: "Affiche un anneau et un pourcentage pour chaque groupe de quota de chaque fournisseur dans la barre au lieu du plus bas uniquement.",
         es: "Muestra un anillo y un porcentaje para cada grupo de cuota de cada proveedor en la barra en lugar de solo el más bajo."
-    }
+    },
+    "all pinned": { fr: "tout épinglé", es: "todo fijado" },
+    "%1 pinned": { fr: "%1 épinglés", es: "%1 fijados" }
 };
 
 function tr(key, lang) {
