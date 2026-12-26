@@ -51,9 +51,14 @@ var strings = {
     "last request": { fr: "dernière requête", es: "última solicitud" },
     "priority": { fr: "priorité", es: "prioridad" },
     "Instances": { fr: "Instances", es: "Instancias" },
-    "Configure additional CLIProxyAPI servers as separate taskbar widgets. Once any named instance is added, DMS's Bar Settings → Add Widget lists only the named instances (CLIProxyAPI Quota - <name>); existing default widgets keep working, and deleting all named instances restores the bare widget entry.": {
-        fr: "Configurez d'autres serveurs CLIProxyAPI comme widgets distincts dans la barre. Dès qu'une instance nommée est ajoutée, Bar Settings → Add Widget dans DMS n'affiche que les instances nommées (CLIProxyAPI Quota - <nom>) ; les widgets par défaut existants continuent de fonctionner, et supprimer toutes les instances nommées restaure l'entrée du widget de base.",
-        es: "Configura servidores CLIProxyAPI adicionales como widgets separados en la barra. En cuanto se añade una instancia con nombre, Bar Settings → Add Widget en DMS muestra solo las instancias con nombre (CLIProxyAPI Quota - <nombre>); los widgets predeterminados existentes siguen funcionando, y eliminar todas las instancias con nombre restaura la entrada del widget base."
+    "New Instance": { fr: "Nouvelle instance", es: "Nueva instancia" },
+    "Configure one or more CLIProxyAPI servers. Each instance appears as its own widget in Bar Settings → Add Widget (CLIProxyAPI Quota - <name>).": {
+        fr: "Configurez un ou plusieurs serveurs CLIProxyAPI. Chaque instance apparaît comme widget distinct dans Bar Settings → Add Widget (CLIProxyAPI Quota - <nom>).",
+        es: "Configura uno o más servidores CLIProxyAPI. Cada instancia aparece como su propio widget en Bar Settings → Add Widget (CLIProxyAPI Quota - <nombre>)."
+    },
+    "CLIProxyAPI server URL. Any path is stripped to the origin, so pasting an /v1 base works.": {
+        fr: "URL du serveur CLIProxyAPI. Le chemin est réduit à l'origine, coller une base /v1 fonctionne.",
+        es: "URL del servidor CLIProxyAPI. Cualquier ruta se recorta al origen, así que pegar una base /v1 funciona."
     },
     "No instances configured yet": { fr: "Aucune instance configurée", es: "Aún no hay instancias configuradas" },
     "No endpoint": { fr: "Aucun point de terminaison", es: "Sin endpoint" },
@@ -100,8 +105,15 @@ var strings = {
         fr: "Affiche un anneau et un pourcentage pour chaque groupe de quota de chaque fournisseur dans la barre au lieu du plus bas uniquement.",
         es: "Muestra un anillo y un porcentaje para cada grupo de cuota de cada proveedor en la barra en lugar de solo el más bajo."
     },
+    "Default": { fr: "Par défaut", es: "Predeterminado" },
+    "pi config": { fr: "config pi", es: "config de pi" },
     "all pinned": { fr: "tout épinglé", es: "todo fijado" },
-    "%1 pinned": { fr: "%1 épinglés", es: "%1 fijados" }
+    "%1 pinned": { fr: "%1 épinglés", es: "%1 fijados" },
+    "Use pi's CLIProxyAPI config": { fr: "Utiliser la config CLIProxyAPI de pi", es: "Usar la config CLIProxyAPI de pi" },
+    "Fall back to ~/.pi/agent/pi-cliproxyapi/config.json when Endpoint URL or key is empty. Keep off for separate servers.": {
+        fr: "Utilise ~/.pi/agent/pi-cliproxyapi/config.json si l'URL ou la clé est vide. Laissez désactivé pour des serveurs distincts.",
+        es: "Usa ~/.pi/agent/pi-cliproxyapi/config.json cuando la URL o la clave estén vacías. Déjalo desactivado para servidores separados."
+    }
 };
 
 function tr(key, lang) {

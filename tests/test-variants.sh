@@ -72,6 +72,8 @@ function createHarness(initial = {}) {
         configurable: true,
     });
 
+    defineExpr('explicitVariantId', extractExpr('explicitVariantId'));
+    defineExpr('aliasedDefaultVariantId', extractExpr('aliasedDefaultVariantId'));
     defineExpr('activeVariantId', extractExpr('activeVariantId'));
     defineExpr('variantMissing', extractBlock('variantMissing'));
     defineExpr('effectiveConfig', extractBlock('effectiveConfig'));
@@ -220,6 +222,8 @@ test('refreshInterval stays isolated per named variant and falls back to 2 minut
 });
 
 test('syncVariants picks up in-place PluginService array mutations (pins, timer, edits, deletion)', () => {
+    // Reproduces DMS PluginService.updatePluginVariant/createPluginVariant mutating
+    // the exact same JS Array reference in place before emitting pluginDataChanged.
     const backingArray = [
         { id: 'variant_1', name: 'Work', endpointOverride: 'https://work.example.com', refreshInterval: 5, pinnedQuotas: '' },
     ];
@@ -237,14 +241,18 @@ test('syncVariants picks up in-place PluginService array mutations (pins, timer,
     assert.equal(ctx.refreshInterval, 300000);
     assert.equal(ctx.variantMissing, false);
 
+    // Mutate backingArray IN PLACE just like DMS PluginService.updatePluginVariant
     backingArray[0] = Object.assign({}, backingArray[0], {
         pinnedQuotas: 'alpha/short, beta',
         refreshInterval: 10,
+        usePiConfig: true,
     });
     ctx.syncVariants();
     assert.equal(ctx.pinnedQuotasRaw, 'alpha/short, beta');
     assert.equal(ctx.refreshInterval, 600000);
+    assert.equal('CLIPROXY_QUOTA_NO_PI_FALLBACK' in ctx.scriptEnvironment, false, 'usePiConfig: true allows pi fallback');
 
+    // Empty backingArray IN PLACE (all variants removed)
     backingArray.length = 0;
     ctx.syncVariants();
     assert.equal(ctx.variantMissing, true);
@@ -321,9 +329,47 @@ test('pillTooltip prefixes instanceName only for named variants', () => {
     assert.equal(ctx.pillTooltip, 'Work · no data');
 });
 
-test('CliproxyQuotaSettings.qml wires variant management APIs, reactive sync, and form state sync', () => {
-    for (const api of ['createVariant(', 'updateVariant(', 'removeVariant(', 'refreshVariants('])
+test('bare widget aliases seamlessly to migrated defaultVariantId', () => {
+    const { ctx, saved, variantUpdates } = createHarness({
+        variantId: null,
+        pluginData: { defaultVariantId: 'variant_default', variantsMigrated: true },
+        variants: [{
+            id: 'variant_default',
+            name: 'Default',
+            endpointOverride: '',
+            vaultCommand: '',
+            usePiConfig: true,
+            refreshInterval: 4,
+            pinnedQuotas: 'alpha/short',
+            showInstanceLabel: false,
+        }],
+        variantsLoaded: true,
+        visibleProviders: [{ provider: 'alpha', lastRequestEpoch: 100 }],
+    });
+    assert.equal(ctx.explicitVariantId, '');
+    assert.equal(ctx.aliasedDefaultVariantId, 'variant_default');
+    assert.equal(ctx.activeVariantId, 'variant_default');
+    assert.equal(ctx.instanceName, '', 'migrated default instance stays unlabelled unless showInstanceLabel is enabled');
+    assert.equal(ctx.refreshInterval, 240000);
+    assert.equal(ctx.pinnedQuotasRaw, 'alpha/short');
+    assert.equal('CLIPROXY_QUOTA_NO_PI_FALLBACK' in ctx.scriptEnvironment, false, 'migrated default with usePiConfig keeps pi fallback');
+
+    ctx.togglePin('beta');
+    assert.deepEqual(saved, {}, 'migrated bare widget persists through updatePluginVariant');
+    assert.deepEqual(variantUpdates, [
+        { pluginId: 'cliproxyQuota', variantId: 'variant_default', patch: { pinnedQuotas: 'alpha/short, beta' } },
+    ]);
+
+    ctx.variants = [{ id: 'variant_other', name: 'Work' }];
+    assert.equal(ctx.variantMissing, true, 'deleting the migrated default marks stale bare widget as instance removed');
+});
+
+test('CliproxyQuotaSettings.qml wires unified variant UI, reactive sync, and one-time Default migration', () => {
+    for (const api of ['createVariant(', 'updateVariant(', 'removeVariant(', 'refreshVariants(', 'ensureDefaultInstance('])
         assert.ok(settingsSource.includes(api), `settings must call ${api}`);
+    assert.ok(settingsSource.includes('saveValue("defaultVariantId"'), 'migration records defaultVariantId for bare bar widgets');
+    assert.ok(settingsSource.includes('saveValue("variantsMigrated", true)'), 'migration marks variantsMigrated so deleted Default is never recreated');
+    assert.equal(settingsSource.includes('StringSetting {'), false, 'unified settings removes duplicated legacy top-level StringSetting fields');
     assert.ok(settingsSource.includes('model: root.liveVariants.length'), 'settings list binds to cloned liveVariants so in-place PluginService mutations render immediately');
     assert.ok(settingsSource.includes('onPluginDataChanged'), 'settings refreshes variants on PluginService.pluginDataChanged');
     assert.ok(settingsSource.includes('id: instanceRefreshSlider'), 'instance slider must have an id for imperative sync');

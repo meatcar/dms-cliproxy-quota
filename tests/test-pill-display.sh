@@ -70,7 +70,10 @@ function createHarness(initial = {}) {
         configurable: true,
     });
 
+    defineExpr('explicitVariantId', extractExpr('explicitVariantId'));
+    defineExpr('aliasedDefaultVariantId', extractExpr('aliasedDefaultVariantId'));
     defineExpr('activeVariantId', extractExpr('activeVariantId'));
+    defineExpr('showInstanceLabel', extractExpr('showInstanceLabel'));
     defineExpr('variantMissing', extractBlock('variantMissing'));
     defineExpr('effectiveConfig', extractBlock('effectiveConfig'));
     defineExpr('instanceName', extractExpr('instanceName'));
@@ -477,9 +480,7 @@ test('focusPillTarget switches provider, expands pinned account, and keeps open 
     assert.equal(ctx.focusPillTarget('missing', ''), false);
 });
 
-test('QML exposes pinnedQuotas, showAllGroups, provider tab pin, multiline tooltips, accessibility, and pill bounds', () => {
-    assert.ok(settingsSource.includes('settingKey: "pinnedQuotas"'));
-    assert.ok(settingsSource.includes('settingKey: "showAllGroups"'));
+test('QML exposes pinnedQuotas, showAllGroups, provider tab pin, overlay tooltips, accessibility, and pill bounds', () => {
     assert.ok(settingsSource.includes('pinnedQuotas: instancePinnedQuotasField.text'));
     assert.ok(settingsSource.includes('showAllGroups: formShowAllGroups'));
 

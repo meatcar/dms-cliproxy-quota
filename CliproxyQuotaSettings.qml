@@ -17,9 +17,12 @@ PluginSettings {
     readonly property string defaultVaultCommand: "secret-tool lookup Title \"cliproxyapi api key\""
 
     property var liveVariants: []
+    property bool migrationChecked: false
+    property bool initialSelectionDone: false
 
     property string editingVariantId: ""
     property int formRefreshInterval: 2
+    property bool formUsePiConfig: false
     property bool formShowInstanceLabel: false
     property bool formShowAllGroups: false
 
@@ -36,8 +39,60 @@ PluginSettings {
         liveVariants = out;
     }
 
-    Component.onCompleted: refreshVariants()
-    onPluginServiceChanged: refreshVariants()
+    // One-time migration from legacy single-instance top-level settings into a
+    // "Default" instance so existing single-instance users get a single unified list and
+    // their existing bare bar widget seamlessly aliases to defaultVariantId.
+    function ensureDefaultInstance() {
+        refreshVariants();
+        if (!pluginService || migrationChecked)
+            return;
+        migrationChecked = true;
+        if (liveVariants.length > 0) {
+            if (!loadValue("variantsMigrated", false))
+                saveValue("variantsMigrated", true);
+            return;
+        }
+        if (loadValue("variantsMigrated", false))
+            return;
+
+        var endpoint = String(loadValue("endpointOverride", "") || "").trim();
+        var rawVault = loadValue("vaultCommand", undefined);
+        var vault = rawVault === undefined ? defaultVaultCommand : String(rawVault ?? "");
+        var config = {
+            endpointOverride: endpoint,
+            vaultCommand: vault,
+            literalKey: String(loadValue("literalKey", "") || ""),
+            untrackedProviders: String(loadValue("untrackedProviders", "") || ""),
+            pinnedQuotas: String(loadValue("pinnedQuotas", "") || ""),
+            refreshInterval: Number(loadValue("refreshInterval", 2)) || 2,
+            usePiConfig: endpoint === "",
+            showInstanceLabel: false,
+            showAllGroups: Boolean(loadValue("showAllGroups", false)),
+            focusedProvider: String(loadValue("focusedProvider", "") || ""),
+            activeProvider: String(loadValue("activeProvider", "") || "")
+        };
+        var createdId = createVariant(root.tr("Default"), config);
+        saveValue("variantsMigrated", true);
+        if (createdId)
+            saveValue("defaultVariantId", String(createdId));
+        refreshVariants();
+    }
+
+    function maybeSelectSingleInstance() {
+        if (initialSelectionDone || editingVariantId !== "" || liveVariants.length !== 1)
+            return;
+        initialSelectionDone = true;
+        loadInstanceForEdit(liveVariants[0], false);
+    }
+
+    Component.onCompleted: {
+        ensureDefaultInstance();
+        Qt.callLater(maybeSelectSingleInstance);
+    }
+    onPluginServiceChanged: {
+        ensureDefaultInstance();
+        Qt.callLater(maybeSelectSingleInstance);
+    }
     onVariantsChanged: refreshVariants()
 
     Connections {
@@ -79,13 +134,24 @@ PluginSettings {
         instancePinnedQuotasField.text = "";
         formRefreshInterval = 2;
         instanceRefreshSlider.value = formRefreshInterval;
+        formUsePiConfig = false;
         formShowInstanceLabel = false;
         formShowAllGroups = false;
     }
 
-    function loadInstanceForEdit(variant) {
+    function startNewInstance() {
+        initialSelectionDone = true;
+        resetInstanceForm();
+        Qt.callLater(() => {
+            root.ensureItemVisible(instanceFormCard);
+            instanceNameField.forceActiveFocus();
+        });
+    }
+
+    function loadInstanceForEdit(variant, scrollToForm) {
         if (!variant)
             return;
+        initialSelectionDone = true;
         editingVariantId = String(variant.id || "");
         instanceNameField.text = String(variant.name || "");
         instanceEndpointField.text = String(variant.endpointOverride || "");
@@ -96,9 +162,11 @@ PluginSettings {
         instancePinnedQuotasField.text = String(variant.pinnedQuotas || "");
         formRefreshInterval = Number(variant.refreshInterval) || 2;
         instanceRefreshSlider.value = formRefreshInterval;
+        formUsePiConfig = Boolean(variant.usePiConfig);
         formShowInstanceLabel = Boolean(variant.showInstanceLabel);
         formShowAllGroups = Boolean(variant.showAllGroups);
-        Qt.callLater(() => root.ensureItemVisible(instanceFormCard));
+        if (scrollToForm !== false)
+            Qt.callLater(() => root.ensureItemVisible(instanceFormCard));
     }
 
     function saveInstanceForm() {
@@ -114,6 +182,7 @@ PluginSettings {
             untrackedProviders: instanceUntrackedField.text,
             pinnedQuotas: instancePinnedQuotasField.text,
             refreshInterval: formRefreshInterval,
+            usePiConfig: formUsePiConfig,
             showInstanceLabel: formShowInstanceLabel,
             showAllGroups: formShowAllGroups
         };
@@ -130,6 +199,16 @@ PluginSettings {
         resetInstanceForm();
     }
 
+    function deleteInstance(removedId, removedName) {
+        if (root.editingVariantId === removedId)
+            root.resetInstanceForm();
+        root.removeVariant(removedId);
+        root.refreshVariants();
+        if (root.liveVariants.length === 0 && root.loadValue("defaultVariantId", ""))
+            root.saveValue("defaultVariantId", "");
+        ToastService.showInfo(root.tr("Instance removed: %1").replace("%1", removedName));
+    }
+
     StyledText {
         width: parent.width
         text: "CLIProxyAPI Quota Settings"
@@ -140,95 +219,36 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "The API key is looked up at every fetch, first source that answers wins: the vault command, then pi's CLIProxyAPI config, then the literal key below. Nothing here is required on a machine where pi is already configured."
+        text: root.tr("Configure one or more CLIProxyAPI servers. Each instance appears as its own widget in Bar Settings → Add Widget (CLIProxyAPI Quota - <name>).")
         font.pixelSize: Theme.fontSizeSmall
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
     }
 
-    StringSetting {
-        settingKey: "vaultCommand"
-        label: "Vault Lookup Command"
-        description: "Shell command printing the API key, e.g. a secret-tool lookup against KeePassXC or GNOME Keyring. Clear the field to skip the vault entirely."
-        defaultValue: "secret-tool lookup Title \"cliproxyapi api key\""
-        placeholder: "secret-tool lookup Title \"cliproxyapi api key\""
-    }
-
-    StringSetting {
-        settingKey: "endpointOverride"
-        label: "Endpoint URL"
-        description: "CLIProxyAPI server URL. Any path is stripped to the origin, so pasting an /v1 base works. Leave empty to use pi's configured endpoint."
-        defaultValue: ""
-        placeholder: "https://your-proxy.example.com"
-    }
-
-    StringSetting {
-        settingKey: "literalKey"
-        label: "API Key (literal)"
-        description: "Last resort when neither the vault nor pi's config holds the key. Stored in plain text in the DMS plugin settings — prefer the vault command."
-        defaultValue: ""
-        placeholder: ""
-    }
-
-    StringSetting {
-        settingKey: "untrackedProviders"
-        label: "Untracked Providers"
-        description: "Comma-separated provider names whose problems stay off the taskbar warning. Toggled from the popout's bell button too. Every provider always stays visible in the popout."
-        defaultValue: ""
-        placeholder: "provider-one, provider-two"
-    }
-
-    SliderSetting {
-        settingKey: "refreshInterval"
-        label: "Refresh Interval"
-        description: "How often quota is fetched. The server caches for two minutes, so polling faster only re-reads its cache."
-        defaultValue: 2
-        minimum: 1
-        maximum: 30
-        unit: "min"
-        startIcon: "schedule"
-    }
-
-    StringSetting {
-        settingKey: "pinnedQuotas"
-        label: root.tr("Pinned Quotas")
-        description: root.tr("Comma-separated specs to pin in the taskbar pill: provider, provider/group, or provider/account/group. Use * for all providers, or leave empty to follow the focused provider. Also toggled from the popout.")
-        defaultValue: ""
-        placeholder: "* or provider-one, provider-two/group-id"
-    }
-
-    ToggleSetting {
-        settingKey: "showAllGroups"
-        label: root.tr("Show all quota groups in bar")
-        description: root.tr("Show a ring and percentage for each quota group of each provider in the taskbar pill instead of only the lowest group.")
-        defaultValue: false
-    }
-
-    Rectangle {
+    Row {
         width: parent.width
-        height: 1
-        color: Theme.outline
-        opacity: 0.3
-    }
+        spacing: Theme.spacingS
 
-    StyledText {
-        width: parent.width
-        text: root.tr("Instances")
-        font.pixelSize: Theme.fontSizeLarge
-        font.weight: Font.Bold
-        color: Theme.surfaceText
-    }
+        StyledText {
+            width: parent.width - newInstanceBtn.width - Theme.spacingS
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.tr("Instances")
+            font.pixelSize: Theme.fontSizeMedium
+            font.weight: Font.Bold
+            color: Theme.surfaceText
+        }
 
-    StyledText {
-        width: parent.width
-        text: root.tr("Configure additional CLIProxyAPI servers as separate taskbar widgets. Once any named instance is added, DMS's Bar Settings → Add Widget lists only the named instances (CLIProxyAPI Quota - <name>); existing default widgets keep working, and deleting all named instances restores the bare widget entry.")
-        font.pixelSize: Theme.fontSizeSmall
-        color: Theme.surfaceVariantText
-        wrapMode: Text.WordWrap
+        DButton {
+            id: newInstanceBtn
+            anchors.verticalCenter: parent.verticalCenter
+            variant: "outlined"
+            text: root.tr("New Instance")
+            iconName: "add"
+            onClicked: root.startNewInstance()
+        }
     }
 
     StyledRect {
-        id: instanceFormCard
         width: parent.width
         height: instancesListColumn.implicitHeight + Theme.spacingM * 2
         radius: Theme.cornerRadius
@@ -287,7 +307,8 @@ PluginSettings {
 
                             StyledText {
                                 width: parent.width
-                                text: (instanceItem.item.endpointOverride || root.tr("No endpoint"))
+                                text: (instanceItem.item.endpointOverride
+                                        || (instanceItem.item.usePiConfig ? root.tr("pi config") : root.tr("No endpoint")))
                                     + " · " + (Number(instanceItem.item.refreshInterval) || 2) + " min"
                                     + (instanceItem.pinsLabel !== "" ? " · " + instanceItem.pinsLabel : "")
                                 elide: Text.ElideRight
@@ -306,7 +327,7 @@ PluginSettings {
                                 buttonSize: 32
                                 tooltipText: root.tr("Edit")
                                 iconColor: Theme.surfaceText
-                                onClicked: root.loadInstanceForEdit(instanceItem.item)
+                                onClicked: root.loadInstanceForEdit(instanceItem.item, true)
                             }
 
                             DActionButton {
@@ -314,17 +335,18 @@ PluginSettings {
                                 buttonSize: 32
                                 tooltipText: root.tr("Delete")
                                 iconColor: Theme.error
-                                onClicked: {
-                                    var removedId = String(instanceItem.item.id || "");
-                                    var removedName = String(instanceItem.item.name || "");
-                                    if (root.editingVariantId === removedId)
-                                        root.resetInstanceForm();
-                                    root.removeVariant(removedId);
-                                    root.refreshVariants();
-                                    ToastService.showInfo(root.tr("Instance removed: %1").replace("%1", removedName));
-                                }
+                                onClicked: root.deleteInstance(String(instanceItem.item.id || ""), String(instanceItem.item.name || ""))
                             }
                         }
+                    }
+
+                    MouseArea {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: parent.width - instanceActions.width - Theme.spacingS * 2
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.loadInstanceForEdit(instanceItem.item, true)
                     }
                 }
             }
@@ -381,6 +403,14 @@ PluginSettings {
                     color: Theme.surfaceText
                 }
 
+                StyledText {
+                    width: parent.width
+                    text: root.tr("CLIProxyAPI server URL. Any path is stripped to the origin, so pasting an /v1 base works.")
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.surfaceVariantText
+                    wrapMode: Text.WordWrap
+                }
+
                 DTextField {
                     id: instanceEndpointField
                     width: parent.width
@@ -432,6 +462,16 @@ PluginSettings {
                     echoMode: TextInput.Password
                     showPasswordToggle: true
                     placeholderText: ""
+                }
+            }
+
+            DToggle {
+                width: parent.width
+                text: root.tr("Use pi's CLIProxyAPI config")
+                description: root.tr("Fall back to ~/.pi/agent/pi-cliproxyapi/config.json when Endpoint URL or key is empty. Keep off for separate servers.")
+                checked: root.formUsePiConfig
+                onToggled: isChecked => {
+                    root.formUsePiConfig = isChecked;
                 }
             }
 

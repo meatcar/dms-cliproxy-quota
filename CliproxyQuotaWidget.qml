@@ -289,7 +289,9 @@ PluginComponent {
 
     property var variantId: null
     property var variantData: null
-    readonly property string activeVariantId: variantId ? String(variantId) : ""
+    readonly property string explicitVariantId: variantId ? String(variantId) : ""
+    readonly property string aliasedDefaultVariantId: explicitVariantId === "" && pluginData && pluginData.defaultVariantId ? String(pluginData.defaultVariantId) : ""
+    readonly property string activeVariantId: explicitVariantId !== "" ? explicitVariantId : aliasedDefaultVariantId
     property bool variantsLoaded: false
     property bool liveVariantsSynced: false
     property int variantRevision: 0
@@ -365,7 +367,7 @@ PluginComponent {
         return pluginData || ({});
     }
 
-    readonly property string instanceName: activeVariantId !== "" ? String(effectiveConfig.name || "").trim() : ""
+    readonly property string instanceName: explicitVariantId !== "" ? String(effectiveConfig.name || "").trim() : (aliasedDefaultVariantId !== "" && showInstanceLabel ? String(effectiveConfig.name || "").trim() : "")
     readonly property bool showInstanceLabel: Boolean(effectiveConfig.showInstanceLabel)
     readonly property string pinnedQuotasRaw: String(effectiveConfig.pinnedQuotas || "").trim()
     readonly property var pinnedSpecs: parseList(pinnedQuotasRaw)
@@ -382,7 +384,8 @@ PluginComponent {
     readonly property var scriptEnvironment: {
         var env = {};
         if (activeVariantId !== "") {
-            env.CLIPROXY_QUOTA_NO_PI_FALLBACK = "1";
+            if (!effectiveConfig.usePiConfig)
+                env.CLIPROXY_QUOTA_NO_PI_FALLBACK = "1";
             env.CLIPROXY_QUOTA_VAULT_CMD = String(effectiveConfig.vaultCommand ?? "");
         } else if (effectiveConfig.vaultCommand !== undefined) {
             env.CLIPROXY_QUOTA_VAULT_CMD = effectiveConfig.vaultCommand;
